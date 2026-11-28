@@ -15,7 +15,10 @@ OUT=${1:-/var/tmp/logger-bench}
 DURATION=${DURATION:-600}
 FLUSHES=${FLUSHES:-"1 60"}
 SOURCE=${SOURCE:-replay:$(dirname "$0")/../tests/fixtures/first-fix}
-# Extra zlogger options for every run, e.g. LOGGER_ARGS="--sync fdatasync"
+# Extra zlogger options for every run, e.g. LOGGER_ARGS="--sync fdatasync".
+# zlogger's defaults changed after PR #12 (now fdatasync, 384 KiB prealloc,
+# state sync every 600 s); to repeat the PR #12 runs use
+# LOGGER_ARGS="--sync fsync --prealloc 0 --state-sync 0".
 LOGGER_ARGS=${LOGGER_ARGS:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$OUT"

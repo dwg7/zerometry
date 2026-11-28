@@ -15,7 +15,10 @@ Type=simple
 User=zerometry
 Group=dialout
 StateDirectory=zerometry
-ExecStart=/usr/bin/python3 /usr/local/bin/zlogger /dev/ttyACM0 /var/lib/zerometry --flush 60 --set-clock
+# Writes every 300 s, fdatasync, 384 KiB zero-filled per hourly segment
+# (zlogger defaults; see documents/zero-w-factsheet.md). Up to 300 s of
+# records are lost on a power cut.
+ExecStart=/usr/bin/python3 /usr/local/bin/zlogger /dev/ttyACM0 /var/lib/zerometry --set-clock
 # Setting the clock at the first fullyResolved epoch needs CAP_SYS_TIME.
 AmbientCapabilities=CAP_SYS_TIME
 CapabilityBoundingSet=CAP_SYS_TIME
