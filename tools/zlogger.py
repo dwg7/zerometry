@@ -149,7 +149,10 @@ class Store:
         self.events = []
         self.state_fd = os.open(os.path.join(a.outdir, f"b{n:05d}-state.jsonl"),
                                 os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        self.st = dict(flushes=0, bytes_written=0, sync_ms=[], write_ms=[], segments=0)
+        self.off = 0  # 次に書く位置（事前確保のとき）
+        self.last_state_sync = time.monotonic()
+        self.st = dict(flushes=0, bytes_written=0, sync_ms=[], write_ms=[], segments=0,
+                       state_syncs=0, prealloc_ms=[])
 
     def _open_segment(self, now):
         if self.fd is not None:
@@ -157,12 +160,24 @@ class Store:
         self.seg += 1
         self.seg_t0 = now
         name = os.path.join(self.a.outdir, f"b{self.boot:05d}-s{self.seg:03d}.ubx")
-        self.fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        if self.a.prealloc and hasattr(os, "posix_fallocate"):
-            try:  # 領域を先に確保し、追記ごとのブロック割り当てを減らす
-                os.posix_fallocate(self.fd, 0, self.a.prealloc)
-            except OSError:
-                pass
+        self.off = 0
+        if self.a.prealloc:
+            # 0 で埋めた領域を先に書いて確保し、以後はその中を上書きする。
+            # ファイルの大きさもブロックの割り当ても変わらないので、
+            # fdatasync はデータのブロックだけを書けば済む（はず、計測で確かめる）。
+            # fallocate は使わない：大きさが伸びて O_APPEND が後ろに付く、
+            # 未書き込みの領域を書いたときに結局メタデータが変わる。
+            # 読み手は尾の 0 を同期バイトの探索で読み飛ばす。
+            t0 = time.monotonic()
+            self.fd = os.open(name, os.O_WRONLY | os.O_CREAT, 0o600)
+            zeros = bytes(65536)
+            left = self.a.prealloc
+            while left > 0:
+                left -= os.write(self.fd, zeros[:min(left, len(zeros))])
+            os.fsync(self.fd)
+            self.st["prealloc_ms"].append(round((time.monotonic() - t0) * 1000, 1))
+        else:
+            self.fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         self.st["segments"] += 1
         self.event(now, "segment", file=os.path.basename(name))
 
@@ -176,10 +191,14 @@ class Store:
             self._open_segment(now)
         self.data += f
 
-    def flush(self):
+    def flush(self, final=False):
         if self.data and self.fd is not None:
             t0 = time.monotonic()
-            os.write(self.fd, self.data)
+            if self.a.prealloc:
+                os.pwrite(self.fd, self.data, self.off)
+                self.off += len(self.data)
+            else:
+                os.write(self.fd, self.data)
             t1 = time.monotonic()
             if self.a.sync == "fsync":
                 os.fsync(self.fd)
@@ -191,14 +210,18 @@ class Store:
             self.st["bytes_written"] += len(self.data)
             self.st["flushes"] += 1
             self.data.clear()
-        if self.events:
+        # 状態ファイルは診断用。毎回同期すると SD への書き込みが倍になる
+        # （実測）ので、--state-sync 秒ごとと終了時だけにする
+        if self.events and (final or time.monotonic() - self.last_state_sync >= self.a.state_sync):
             os.write(self.state_fd, ("\n".join(self.events) + "\n").encode())
             if self.a.sync != "none":
                 os.fsync(self.state_fd)
+            self.st["state_syncs"] += 1
+            self.last_state_sync = time.monotonic()
             self.events.clear()
 
     def close(self):
-        self.flush()
+        self.flush(final=True)
         if self.fd is not None:
             os.close(self.fd)
         os.close(self.state_fd)
@@ -280,7 +303,10 @@ def main():
     p.add_argument("outdir")
     p.add_argument("--flush", type=float, default=60.0, help="まとめ書きの間隔（秒）")
     p.add_argument("--sync", choices=("fsync", "fdatasync", "none"), default="fsync")
-    p.add_argument("--prealloc", type=int, default=0, help="セグメントごとに先に確保するバイト数（0 は確保しない）")
+    p.add_argument("--prealloc", type=int, default=0,
+                   help="区切りごとに 0 で埋めて先に確保するバイト数（0 は確保しない。1 時間分は約 340 KB）")
+    p.add_argument("--state-sync", type=float, default=0.0,
+                   help="状態ファイルを書き出す最短の間隔（秒）。0 ならまとめ書きのたび")
     p.add_argument("--segment", type=float, default=3600.0, help="ファイルを区切る間隔（秒）")
     p.add_argument("--timegps", type=float, default=300.0, help="NAV-TIMEGPS を問い合わせる間隔（秒、0 で問い合わせない）")
     p.add_argument("--no-config", action="store_true", help="設定を送らない（再生データ用）")
@@ -431,7 +457,8 @@ def main():
         v = sorted(store.st[k])
         st[k] = dict(n=len(v), median=v[len(v) // 2] if v else None, max=v[-1] if v else None)
     st.update(flushes=store.st["flushes"], bytes_written=store.st["bytes_written"],
-              segments=store.st["segments"])
+              segments=store.st["segments"], state_syncs=store.st["state_syncs"],
+              prealloc_ms=store.st["prealloc_ms"])
     js = json.dumps(st, ensure_ascii=False, indent=1)
     if a.stats:
         with open(a.stats, "w") as f:
