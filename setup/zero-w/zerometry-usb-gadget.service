@@ -1,0 +1,14 @@
+[Unit]
+Description=zerometry USB gadget (CDC-NCM on usb0)
+After=sys-kernel-config.mount systemd-modules-load.service
+Before=NetworkManager.service
+ConditionPathExists=/sys/class/udc
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/zerometry-usb-gadget start
+ExecStop=/usr/local/sbin/zerometry-usb-gadget stop
+
+[Install]
+WantedBy=multi-user.target
