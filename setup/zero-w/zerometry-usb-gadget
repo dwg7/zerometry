@@ -1,0 +1,50 @@
+#!/bin/sh
+# USB gadget for zerometry: a single CDC-NCM function on usb0, built with configfs.
+#
+# Why not g_ether (what rpi-usb-gadget loads)? On Zero W with kernel
+# 6.18.50+rpt-rpi-v6 and a macOS host (AppleUserECM), the ECM link came up
+# but host->device traffic stalled after the first frame (dwc2 ep1out kept
+# NAKing; usb0 rx_packets stayed at 1). The same cable, port and kernel with
+# NCM passed DHCP and SSH. Measured 2026-11-28; see setup/zero-w/README.md.
+#
+#   zerometry-usb-gadget start|stop
+set -eu
+
+G=/sys/kernel/config/usb_gadget/zerometry
+F=ncm.usb0
+
+stop() {
+  [ -d "$G" ] || return 0
+  echo "" > "$G/UDC" 2>/dev/null || true
+  rm -f "$G/configs/c.1/$F"
+  rmdir "$G/configs/c.1/strings/0x409" "$G/configs/c.1" \
+        "$G/functions/$F" "$G/strings/0x409" "$G" 2>/dev/null || true
+}
+
+start() {
+  modprobe -r g_ether 2>/dev/null || true
+  modprobe libcomposite
+  stop
+  mkdir -p "$G"
+  cd "$G"
+  echo 0x2e8a > idVendor          # Raspberry Pi Ltd
+  echo 0x0013 > idProduct         # as rpi-usb-gadget uses
+  echo 0x0100 > bcdDevice
+  echo 0x0200 > bcdUSB
+  mkdir -p strings/0x409
+  echo "Raspberry Pi Ltd." > strings/0x409/manufacturer
+  echo "zerometry USB NCM" > strings/0x409/product
+  tr -d '\0' < /proc/device-tree/serial-number > strings/0x409/serialnumber 2>/dev/null || echo zerometry > strings/0x409/serialnumber
+  mkdir -p configs/c.1/strings/0x409
+  echo "NCM" > configs/c.1/strings/0x409/configuration
+  echo 250 > configs/c.1/MaxPower
+  mkdir -p "functions/$F"
+  ln -s "functions/$F" configs/c.1/
+  ls /sys/class/udc | head -n1 > UDC
+}
+
+case "${1:-}" in
+  start) start ;;
+  stop) stop ;;
+  *) echo "usage: $0 start|stop" >&2; exit 2 ;;
+esac
