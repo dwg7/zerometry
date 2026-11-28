@@ -27,6 +27,7 @@ import argparse
 import math
 import os
 import pty
+import select
 import random
 import struct
 import sys
@@ -66,6 +67,16 @@ class Scenario:
         self.rng = random.Random(a.seed)
         self.lat, self.lon, self.heading = 35.0, 135.0, 0.0  # 合成の原点
         self.hmsl = 30000
+
+    def timegps(self, i):
+        a = self.a
+        itow = (TOW0_S + i) * 1000
+        valid = (0x01 if i >= a.valid_time else 0) | (0x02 if i >= a.valid_date else 0) | \
+            (0x04 if i >= a.resolved else 0)
+        leap = LEAP_TRUE if i >= a.resolved else LEAP_ROM
+        week = WEEK if i >= a.valid_date else 0
+        tacc = 0xFFFFFFFF if i < a.valid_time else 50
+        return frame(0x01, 0x20, struct.pack("<IihbBI", itow, 0, week, leap, valid, tacc))
 
     def epoch(self, i):
         a, rng = self.a, self.rng
@@ -122,6 +133,81 @@ class Scenario:
         return frame(0x01, 0x07, payload)
 
 
+GPTXT = (b"$GPTXT,01,01,02,u-blox ag - www.u-blox.com*50\r\n"
+         b"$GPTXT,01,01,02,ANTSTATUS=OK*3B\r\n")
+NMEA_EPOCH = (b"$GPRMC,,V,,,,,,,,,,N*53\r\n$GPVTG,,,,,,,,,N*30\r\n"
+              b"$GPGGA,,,,,,0,00,99.99,,,,,,*48\r\n$GPGSA,A,1,,,,,,,,,,,,,99.99,99.99,99.99*30\r\n"
+              b"$GPGLL,,,,,,V,N*64\r\n")
+
+
+class Receiver:
+    """受信機の振る舞いの最小限：CFG に ACK を返し、出力を切り替え、
+    NAV-TIMEGPS の問い合わせに答える。合成であり、実機の全挙動ではない。"""
+
+    def __init__(self, a, sc):
+        self.a, self.sc = a, sc
+        self.pvt_on = a.preconfigured
+        self.ubx_only = a.preconfigured
+        self.pending = []  # (due, bytes)
+        self.acks = 0
+        self.cfgs = 0
+
+    def due(self, now):
+        out = [x for x in self.pending if x[0] <= now]
+        self.pending = [x for x in self.pending if x[0] > now]
+        return out
+
+    def next_due(self):
+        return min((x[0] for x in self.pending), default=float("inf"))
+
+    def _reply(self, now, data, delay_ms):
+        self.pending.append((now + delay_ms / 1000.0, data))
+
+    def receive(self, buf, now, i):
+        while True:
+            j = buf.find(b"\xb5\x62")
+            if j < 0:
+                buf.clear()
+                return
+            if j + 6 > len(buf):
+                del buf[:j]
+                return
+            n = struct.unpack_from("<H", buf, j + 4)[0]
+            end = j + 8 + n
+            if end > len(buf):
+                del buf[:j]
+                return
+            body = bytes(buf[j + 2:end - 2])
+            ok = checksum(body) == bytes(buf[end - 2:end])
+            del buf[:end]
+            if ok:
+                self._handle(body[0], body[1], body[4:], now, i)
+
+    def _handle(self, cls, mid, payload, now, i):
+        if cls == 0x06:  # CFG
+            self.cfgs += 1
+            if self.cfgs <= self.a.drop_acks:
+                return
+            if cls == 0x06 and mid == 0x01 and payload[:2] == b"\x01\x07":
+                self.pvt_on = payload[2] != 0 if len(payload) == 3 else any(payload[2:])
+            if cls == 0x06 and mid == 0x00 and len(payload) >= 20 and payload[0] == 3:
+                out_mask = struct.unpack_from("<H", payload, 14)[0]
+                self.ubx_only = out_mask == 0x0001
+            delay = self.a.first_ack_ms if self.acks == 0 else self.a.ack_ms
+            self.acks += 1
+            self._reply(now, frame(0x05, 0x01, bytes((cls, mid))), delay)
+        elif cls == 0x01 and mid == 0x20 and not payload:  # NAV-TIMEGPS の問い合わせ
+            self._reply(now, self.sc.timegps(i), 15)
+
+    def epoch_output(self, i):
+        out = b""
+        if not self.ubx_only:
+            out += NMEA_EPOCH
+        if self.pvt_on:
+            out += self.sc.epoch(i)
+        return out
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--valid-time", type=int, default=94)
@@ -133,6 +219,12 @@ def main():
     p.add_argument("--count", type=int, default=0, help="0 なら止めるまで")
     p.add_argument("--out", help="pty の代わりにファイルへ（待たずに書く）")
     p.add_argument("--garbage", action="store_true", help="先頭に NMEA 風の行を混ぜる")
+    p.add_argument("--preconfigured", action="store_true",
+                   help="最初から UBX のみ・NAV-PVT を出す（設定済みの受信機）。"
+                        "指定しなければ工場出荷の状態（NMEA のみ）から始め、CFG に応じて切り替わる")
+    p.add_argument("--first-ack-ms", type=int, default=544, help="開いた直後の最初の ACK の遅れ（実測 544 ms）")
+    p.add_argument("--ack-ms", type=int, default=20, help="2 回目以降の ACK の遅れ")
+    p.add_argument("--drop-acks", type=int, default=0, help="最初の N 個の CFG に ACK を返さない（再送の試験）")
     a = p.parse_args()
     sc = Scenario(a)
 
@@ -147,20 +239,28 @@ def main():
     master, slave = pty.openpty()
     tty.setraw(slave)
     print(os.ttyname(slave), flush=True)
-    if a.garbage:
-        os.write(master, b"$GPTXT,01,01,02,ANTSTATUS=OK*3B\r\n")
+    rx = Receiver(a, sc)
     period = 1.0 / a.rate
     t0 = time.monotonic()
     i = 0
+    inbuf = bytearray()
+    if a.garbage or not a.preconfigured:
+        os.write(master, GPTXT)
     while not a.count or i < a.count:
         # 実機に似せて、エポック境界から約 110 ms 後に届ける（4B の実測値）
         target = t0 + i * period + 0.110
-        delay = target - time.monotonic()
-        if delay > 0:
-            time.sleep(delay)
-        os.write(master, sc.epoch(i))
+        while True:
+            for when, data in rx.due(time.monotonic()):
+                os.write(master, data)
+            wait = min(target, rx.next_due()) - time.monotonic()
+            if wait <= 0 and time.monotonic() >= target:
+                break
+            r, _, _ = select.select([master], [], [], max(0, wait))
+            if r:
+                inbuf += os.read(master, 4096)
+                rx.receive(inbuf, time.monotonic(), i)
+        os.write(master, rx.epoch_output(i))
         i += 1
-
 
 if __name__ == "__main__":
     try:

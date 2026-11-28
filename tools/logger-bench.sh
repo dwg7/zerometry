@@ -15,6 +15,8 @@ OUT=${1:-/var/tmp/logger-bench}
 DURATION=${DURATION:-600}
 FLUSHES=${FLUSHES:-"1 60"}
 SOURCE=${SOURCE:-replay:$(dirname "$0")/../tests/fixtures/first-fix}
+# Extra zlogger options for every run, e.g. LOGGER_ARGS="--sync fdatasync"
+LOGGER_ARGS=${LOGGER_ARGS:-}
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$OUT"
 TSV="$OUT/summary.tsv"
@@ -25,14 +27,17 @@ run() {  # label flush(or "none")
   label=$1; fl=$2
   case $SOURCE in
     replay:*) python3 "$HERE/replay_ubx.py" "${SOURCE#replay:}" --hold 3600 > "$OUT/$label.pty" & ;;
-    *) python3 "$HERE/fake_receiver.py" --resolved 120 --fix 60 > "$OUT/$label.pty" & ;;
+    *) python3 "$HERE/fake_receiver.py" --preconfigured --resolved 120 --fix 60 > "$OUT/$label.pty" & ;;
   esac
   fr=$!
   sleep 2
   dev=$(head -1 "$OUT/$label.pty")
   set -- $(disk); w1=$1; s1=$2; m1=$3
   if [ "$fl" != none ]; then
-    python3 "$HERE/zlogger.py" "$dev" "$OUT/data-$label" --flush "$fl" --stats "$OUT/$label.json" 2>/dev/null &
+    case $SOURCE in replay:*) nocfg=--no-config ;; *) nocfg= ;; esac
+    # shellcheck disable=SC2086
+    python3 "$HERE/zlogger.py" "$dev" "$OUT/data-$label" --flush "$fl" $nocfg $LOGGER_ARGS \
+      --stats "$OUT/$label.json" 2>/dev/null &
     lg=$!
   fi
   sample=$(sh "$HERE/idle-sample.sh" "$label" "$DURATION")
@@ -43,7 +48,7 @@ run() {  # label flush(or "none")
   printf '%s\t%s\t%s\t%s\n' "$sample" "$((w2 - w1))" "$((s2 - s1))" "$((m2 - m1))" >> "$TSV"
 }
 
-printf '# %s %s duration=%ss source=%s gov=%s\n' "$(date -u +%FT%TZ)" "$(uname -r)" "$DURATION" "$SOURCE" \
+printf '# %s %s duration=%ss source=%s args=%s gov=%s\n' "$(date -u +%FT%TZ)" "$(uname -r)" "$DURATION" "$SOURCE" "$LOGGER_ARGS" \
   "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)" >> "$TSV"
 printf 'label\tsecs\tirq/s\tctxt/s\tbusy%%\tf700%%\tf800%%\tf900%%\tf1000%%\ttop_irqs\twrite_ios\tsectors\twrite_ms\n' >> "$TSV"
 sleep 30
