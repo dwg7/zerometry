@@ -1,0 +1,29 @@
+# zerometry logger (v1 prototype). Not installed by prepare-boot.sh yet.
+#
+#   sudo install -m 0755 tools/zlogger.py /usr/local/bin/zlogger
+#   sudo install -m 0644 setup/zero-w/zerometry-logger.service /etc/systemd/system/
+#   sudo systemctl enable --now zerometry-logger.service
+#
+# The logger itself waits for the receiver (/dev/ttyACM0) and re-opens it when
+# it is unplugged, so the unit does not bind to the device.
+[Unit]
+Description=zerometry GNSS logger
+After=local-fs.target
+
+[Service]
+Type=simple
+User=zerometry
+Group=dialout
+StateDirectory=zerometry
+ExecStart=/usr/bin/python3 /usr/local/bin/zlogger /dev/ttyACM0 /var/lib/zerometry --flush 60 --set-clock
+# Setting the clock at the first fullyResolved epoch needs CAP_SYS_TIME.
+AmbientCapabilities=CAP_SYS_TIME
+CapabilityBoundingSet=CAP_SYS_TIME
+KillSignal=SIGTERM
+TimeoutStopSec=10
+Restart=always
+RestartSec=2
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target
