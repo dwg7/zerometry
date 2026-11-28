@@ -29,13 +29,15 @@ case_run() {  # name flush logger-args [commit]
   DURATION=$DURATION FLUSHES=$fl LOGGER_ARGS="$args" sh "$HERE/logger-bench.sh" "$OUT/$name"
 }
 
+# zlogger の既定は prealloc300 の組み合わせ。比べるため、各ケースは条件をすべて明示する。
+OLD="--prealloc 0 --state-sync 0"
 PRE="--sync fdatasync --prealloc 393216 --state-sync 600"
 for c in $CASES; do
   case $c in
-    base)        case_run base        60  "--sync fsync" ;;
-    fdatasync)   case_run fdatasync   60  "--sync fdatasync" ;;
-    commit600)   case_run commit600   60  "--sync fdatasync" 600 ;;
-    statesync)   case_run statesync   60  "--sync fsync --state-sync 600" ;;
+    base)        case_run base        60  "--sync fsync $OLD" ;;
+    fdatasync)   case_run fdatasync   60  "--sync fdatasync $OLD" ;;
+    commit600)   case_run commit600   60  "--sync fdatasync $OLD" 600 ;;
+    statesync)   case_run statesync   60  "--sync fsync --prealloc 0 --state-sync 600" ;;
     prealloc)    case_run prealloc    60  "$PRE" ;;
     prealloc300) case_run prealloc300 300 "$PRE" ;;
   esac

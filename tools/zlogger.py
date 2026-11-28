@@ -301,11 +301,12 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("device")
     p.add_argument("outdir")
-    p.add_argument("--flush", type=float, default=60.0, help="まとめ書きの間隔（秒）")
-    p.add_argument("--sync", choices=("fsync", "fdatasync", "none"), default="fsync")
-    p.add_argument("--prealloc", type=int, default=0,
+    p.add_argument("--flush", type=float, default=300.0,
+                   help="まとめ書きの間隔（秒）。電源断で失うのは最大この時間分")
+    p.add_argument("--sync", choices=("fsync", "fdatasync", "none"), default="fdatasync")
+    p.add_argument("--prealloc", type=int, default=393216,
                    help="区切りごとに 0 で埋めて先に確保するバイト数（0 は確保しない。1 時間分は約 340 KB）")
-    p.add_argument("--state-sync", type=float, default=0.0,
+    p.add_argument("--state-sync", type=float, default=600.0,
                    help="状態ファイルを書き出す最短の間隔（秒）。0 ならまとめ書きのたび")
     p.add_argument("--segment", type=float, default=3600.0, help="ファイルを区切る間隔（秒）")
     p.add_argument("--timegps", type=float, default=300.0, help="NAV-TIMEGPS を問い合わせる間隔（秒、0 で問い合わせない）")
