@@ -282,13 +282,17 @@ class Link:
             for attempt in range(1, ACK_TRIES + 1):
                 t0 = time.monotonic()
                 self.send(frame(cls, mid, payload))
-                while time.monotonic() - t0 < ACK_WAIT_S and not ok:
+                answered = False
+                while time.monotonic() - t0 < ACK_WAIT_S and not answered:
+                    # ACK と同じ読み出しで届いた後ろのフレームも on_frame に渡す
+                    # （以前は break で捨てていた。kikicom の指摘、2026-11-29）
                     for f in self.read_frames(0.1):
-                        if f[2] == ACK and f[6:8] == bytes((cls, mid)):
-                            ok = f[3] == 0x01  # ACK-ACK（0x00 は NAK）
-                            results.append(dict(step=name, ack=f[3] == 1, try_=attempt,
+                        if not answered and f[2] == ACK and f[6:8] == bytes((cls, mid)):
+                            answered = True
+                            ok = f[3] == 0x01  # ACK-ACK（0x00 は NAK → 次の試行へ）
+                            results.append(dict(step=name, ack=ok, try_=attempt,
                                                 ms=round((time.monotonic() - t0) * 1000)))
-                            break
+                            continue
                         on_frame(f, time.monotonic())
                 if ok:
                     break
