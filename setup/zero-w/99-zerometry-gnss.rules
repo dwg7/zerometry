@@ -1,0 +1,8 @@
+# A stable name for the u-blox 7 USB receiver (USB 1546:01a7): /dev/gnss-ublox7.
+# zlogger opens this instead of /dev/ttyACM0, so a re-plug that comes back as
+# /dev/ttyACM1 (possible if the old fd is still open; hypothesis, not yet seen)
+# does not lose the receiver. Not verified on the Zero W yet.
+#
+#   sudo install -m 0644 setup/zero-w/99-zerometry-gnss.rules /etc/udev/rules.d/
+#   sudo udevadm control --reload && sudo udevadm trigger
+SUBSYSTEM=="tty", ATTRS{idVendor}=="1546", ATTRS{idProduct}=="01a7", SYMLINK+="gnss-ublox7"
