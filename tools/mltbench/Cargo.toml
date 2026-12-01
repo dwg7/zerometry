@@ -1,0 +1,11 @@
+[package]
+name = "zm-mltbench"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+mlt-core = { version = "0.24.0", features = ["unstable-v2"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[profile.release]
+codegen-units = 1
