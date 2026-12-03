@@ -4,6 +4,9 @@
 生のバイト列（ファイル）から UBX フレームを走査し、NAV-PVT を辞書の
 列として返す。NMEA テキストや $GPTXT 行が混ざっていても、同期バイト
 0xB5 0x62 を探して再同期する。チェックサムが合わないフレームは捨てる。
+長さの欄が残りの入力を超える候補も、偽の同期かもしれないので打ち切らず、
+次の同期バイトから探し直す（入力末尾の本当の途中切れは、結果として無視
+される）。
 
 使い方:
     from navpvt import parse_stream
@@ -75,7 +78,10 @@ def parse_stream(data: bytes) -> list[dict]:
             struct.unpack_from("<H", data, j + 4)[0]
         end = j + 6 + length + 2
         if end > n:
-            break
+            # 末尾の途中切れか、偽の同期の長さ欄。ここで打ち切ると後ろの
+            # 正常なフレームを落とすので、次の同期バイトから探し直す
+            i = j + 1
+            continue
         payload = data[j + 6:j + 6 + length]
         ck = _checksum(data[j + 2:j + 6 + length])
         if ck == (data[end - 2], data[end - 1]):
