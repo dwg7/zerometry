@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """zlogger を変えずに、受けたフレームの到着時刻を横に記録する（計測用）。
 
-  python3 arrival_log.py --log /dev/shm/arrival.tsv -- DEVICE OUTDIR [zlogger の引数]
-  python3 arrival_log.py --summarize /dev/shm/arrival.tsv
+  python3 arrival_log.py --log /run/zm-measure/arrival.tsv -- DEVICE OUTDIR [zlogger の引数]
+  python3 arrival_log.py --summarize /run/zm-measure/arrival.tsv
 
 zlogger の Link.read_frames を包み、届いたフレームごとに 1 行の TSV を書く。
 位置の欄は書かない（時刻・フラグ・間隔だけ）。ただし UTC を含むので、
-生の出力はリポジトリに入れない。書き先は SD を避けて tmpfs（/dev/shm）を
-勧める（SD への書き込みの計測を乱さないため）。電源を切ると消える。
+生の出力はリポジトリに入れない。書き先は SD を避けて tmpfs にする
+（SD への書き込みの計測を乱さないため。電源を切ると消える）。
+**/dev/shm には置かない**：systemd-logind の RemoveIPC が、一般ユーザーの
+ログアウト時にそのユーザーの /dev/shm のファイルを消す（2026-12-04 に
+実際に失った）。systemd-run なら次のようにする：
+  -p RuntimeDirectory=zm-measure -p RuntimeDirectoryPreserve=yes
+  -p "ExecStopPost=/bin/cp /run/zm-measure/arrival.tsv /保存先/arrival.tsv"
 
 到着の遅れ ＝ ホストの時計 −（UTC＋nano）。fullyResolved の行だけで計算する。
 ホストの時計が NTP に同期していて、--set-clock を付けていないことが前提。
