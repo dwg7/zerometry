@@ -6,6 +6,15 @@ NAV-PVT レコードの列（navpvt.parse_stream の出力）を受け取り、�
 符号化してバイト数を比べる。lon/lat は受信機の時点で 1e-7 度の整数
 （＝量子化済み）なので、差分は整数の差分であり誤差は蓄積しない。
 
+比べるのはこの 6 フィールドだけである。gnssFixOK、fixType、validDate／
+validTime／fullyResolved、GPS の週番号、精度の欄などは含まない。この
+サイズ比較だけでは、完全な記録形式や保存の正本は選べない。
+
+必要なもの: Python 3 と zstandard パッケージ。どちらかの方法で入れる:
+    sudo apt install python3-zstandard          # Raspberry Pi OS / Debian
+    python3 -m venv .venv && .venv/bin/pip install zstandard
+    （venv の場合は .venv/bin/python tools/compare_expressions.py で実行）
+
 使い方:
     python3 compare_expressions.py            # 合成フィクスチャで実行
     python3 compare_expressions.py log.ubx    # 実ログ（.ubx 生バイト列）
@@ -17,8 +26,6 @@ import math
 import random
 import struct
 import sys
-
-import zstandard
 
 from navpvt import parse_stream
 
@@ -139,10 +146,29 @@ def synthetic_fixture(n=3600, seed=42):
     return records
 
 
+def _zstandard():
+    try:
+        import zstandard
+    except ImportError:
+        sys.exit("zstandard パッケージがありません。次のどちらかで入れてください:\n"
+                 "  sudo apt install python3-zstandard\n"
+                 "  python3 -m venv .venv && .venv/bin/pip install zstandard")
+    return zstandard
+
+
 def report(records, label):
     n = len(records)
-    zstd = zstandard.ZstdCompressor(level=19)
-    print(f"== {label}: {n} エポック (1 Hz で {n / 3600:.2f} 時間分)")
+    if n == 0:
+        sys.exit(f"{label}: NAV-PVT（84 バイト版）のレコードが 0 件なので比較できません。"
+                 "入力が UBX の生バイト列か、チェックサムの合う NAV-PVT を含むかを"
+                 "確かめてください。")
+    zstd = _zstandard().ZstdCompressor(level=19)
+    print(f"== {label}: {n} エポック"
+          f"（件数を 1 Hz とみなした換算で {n / 3600:.2f} 時間分。実経過時間ではない）")
+    print(f"比較対象は 6 フィールドのみ: {', '.join(FIELDS)}")
+    print("対象外: gnssFixOK、fixType、validDate／validTime／fullyResolved、GPS 週番号、"
+          "精度の欄など。\n参考の UBX 生は全フィールドを含むので中身は同じではない。"
+          "この比較だけで記録形式や保存の正本は選べない。")
     print(f"{'方式':<28}{'そのまま':>12}{'zstd':>12}   (バイト/エポック, zstd)")
     baselines = [
         ("参考: UBX 生 (NAV-PVT 枠込み)", n * 92, None),
