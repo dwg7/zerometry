@@ -433,6 +433,7 @@ def main():
         except InterruptedError:
             continue
         except OSError as e:  # 受信機が抜けた
+            now = time.monotonic()  # 読みを待つ前の時刻のままにしない
             store.event(now, "device_lost", error=str(e))
             link.close()
             need_open = True
