@@ -241,9 +241,13 @@ class Link:
             fd = os.open(self.a.device, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         except OSError as e:
             return str(e)
-        if os.isatty(fd):
-            tty.setraw(fd)
-            termios.tcflush(fd, termios.TCIOFLUSH)
+        try:
+            if os.isatty(fd):
+                tty.setraw(fd)
+                termios.tcflush(fd, termios.TCIOFLUSH)
+        except (OSError, termios.error) as e:  # 開いた直後に抜けた
+            os.close(fd)
+            return str(e)
         self.fd = fd
         self.sc.reset()
         return None
@@ -253,7 +257,7 @@ class Link:
             try:
                 if os.isatty(self.fd):
                     termios.tcflush(self.fd, termios.TCIOFLUSH)  # 固まった口でも close が止まらないように
-            except OSError:
+            except (OSError, termios.error):
                 pass
             os.close(self.fd)
             self.fd = None
@@ -408,7 +412,15 @@ def main():
                 open_fails = 0
             set_state(now, "BOOT")
             if not a.no_config:
-                res = link.configure(now, on_frame)
+                try:
+                    res = link.configure(now, on_frame)
+                except OSError as e:  # 設定の途中で抜けた
+                    now = time.monotonic()
+                    store.event(now, "device_lost", error=str(e), during="configure")
+                    link.close()
+                    need_open = True
+                    next_open_try = now + 1.0
+                    continue
                 st["configs"] += 1
                 store.event(time.monotonic(), "configured", steps=res)
             last_pvt = time.monotonic()
@@ -421,6 +433,7 @@ def main():
         except InterruptedError:
             continue
         except OSError as e:  # 受信機が抜けた
+            now = time.monotonic()  # 読みを待つ前の時刻のままにしない
             store.event(now, "device_lost", error=str(e))
             link.close()
             need_open = True
