@@ -1,0 +1,15 @@
+# Retry Wi-Fi when it is down. See zerometry-wifi-check. Install:
+#
+#   sudo install -m 0755 setup/zero-w/zerometry-wifi-check /usr/local/sbin/
+#   sudo install -m 0644 setup/zero-w/zerometry-wifi-check.service setup/zero-w/zerometry-wifi-check.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now zerometry-wifi-check.timer
+[Unit]
+Description=zerometry Wi-Fi check
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/zerometry-wifi-check
+StateDirectory=zerometry-wifi
+StateDirectoryMode=0700
+TimeoutStartSec=180
