@@ -3,6 +3,7 @@
 from xml.sax.saxutils import escape
 
 BLUE, ORANGE, INK, MUTED, GRID, SURFACE = "#2a78d6", "#eb6834", "#0b0b0b", "#52514e", "#e4e3df", "#fcfcfb"
+AQUA, BAND = "#1baf7a", "#e9e8e4"
 
 
 class Chart:
@@ -31,9 +32,15 @@ class Chart:
         self.text(12, top + height / 2, ylab, 11, MUTED)
         return X, Y
 
-    def line(self, a, b, c, d, color, width):
+    def line(self, a, b, c, d, color, width, dash=""):
+        extra = f' stroke-dasharray="{dash}"' if dash else ""
         self.body.append(f'<line x1="{a:.1f}" y1="{b:.1f}" x2="{c:.1f}" y2="{d:.1f}" '
-                         f'stroke="{color}" stroke-width="{width}"/>')
+                         f'stroke="{color}" stroke-width="{width}"{extra}/>')
+
+    def rect(self, x, y, w, h, color, title=""):
+        t = f"<title>{escape(title)}</title>" if title else ""
+        self.body.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" '
+                         f'fill="{color}">{t}</rect>')
 
     def poly(self, pts, color, width=1.5, title=""):
         if len(pts) < 2:
