@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Speed of a bus ride · zerometry</title>
+  <meta name="description" content="Speed and stops of a local bus between Iwamizawa and Ikushunbetsu, Hokkaido, recorded by a Raspberry Pi Zero W.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<main>
+  <a class="back" href="./">← zerometry</a>
+  <h1 class="page">Speed of a bus ride</h1>
+  <p class="lead">A local bus between Iwamizawa and Ikushunbetsu, Hokkaido, there and back.</p>
+  <p>Both rides are drawn on one axis: the distance along the road from where the outbound ride starts. So the same place is at the same position in both panels. Read the outbound ride from left to right, and the return ride from right to left. Dots on the baseline are stops of 5 seconds or more; a bigger dot is a longer stop.</p>
+  <div class="readout" id="readout" aria-live="polite">Move over a chart, or touch it, to read both rides at the same place.</div>
+  <div id="charts"></div>
+  <h2>Both rides</h2>
+  <div class="scroll"><table id="summary"></table></div>
+  <details><summary>Table: every 2 km</summary><div class="scroll"><table id="bins"></table></div></details>
+  <h2>How to read this</h2>
+  <p>The speed is the receiver's own ground speed, once a second. The distance comes from fitting the track to road lines from two maps. There is no independent truth for the speed or the position. We do not know which stops were bus stops and which were traffic lights. A gap in a line means the bus left the outbound road line there.</p>
+  <p>In this ride, with an open sky, we did not need the map to get the speed. The map helped to put both rides on one axis and to compare stops. This is one day and one route. The way we combine the two maps may still change.</p>
+  <footer>Distance axis made with road data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> and GSI optimized vector tiles (Geospatial Information Authority of Japan), processed by zerometry. No coordinates are published on this page.</footer>
+</main>
+<script src="assets/speed.js"></script>
+</body>
+</html>

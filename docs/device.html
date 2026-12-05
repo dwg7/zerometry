@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The device · zerometry</title>
+  <meta name="description" content="A Raspberry Pi Zero W GNSS logger: what we measured, what broke, and what we do not know.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<main>
+  <a class="back" href="./">← zerometry</a>
+  <h1 class="page">The device</h1>
+  <p class="lead">Small parts, plain files.</p>
+  <div class="scroll"><table>
+    <tr><th>Computer</th><td>Raspberry Pi Zero W (ARMv6, one core), Raspberry Pi OS Lite</td></tr>
+    <tr><th>Receiver</th><td>u-blox 7 on USB. It has no flash memory, so the logger sets it up at every start</td></tr>
+    <tr><th>Power</th><td>A USB battery</td></tr>
+    <tr><th>Record</th><td>The receiver's own binary messages (UBX NAV-PVT), once a second, kept as received</td></tr>
+    <tr><th>Writing</th><td>Held in memory and written to the SD card every 300 seconds, into space prepared in advance</td></tr>
+  </table></div>
+  <h2>Measured</h2>
+  <div class="scroll"><table>
+    <tr><th>What</th><th>Result</th><th>How</th></tr>
+    <tr><td>Logger CPU</td><td>0.2 % of the core, 2 ms per second of record</td><td>3 hours, real receiver, indoors; includes a timing tool</td></tr>
+    <tr><td>SD card writes</td><td>About 26 MiB a day in total</td><td>Scaled up from the same 3 hours; includes the system's own writes</td></tr>
+    <tr><td>Power cut</td><td>Lost about 96 s and about 260 s; recording started again by itself</td><td>Power pulled twice</td></tr>
+    <tr><td>Receiver unplugged</td><td>Came back by itself 7 times out of 7</td><td>Pulled by hand</td></tr>
+    <tr><td>Interrupts</td><td>About 1,050 a second while reading the receiver, about 41 with the port closed</td><td>The closed case was measured for 2 minutes only</td></tr>
+    <tr><td>First position from cold</td><td>407 s while walking outdoors, receiver in a backpack</td><td>Once</td></tr>
+    <tr><td>A day outdoors</td><td>14 h 55 min, 53,700 messages, no gap after the receiver had the time, no checksum error. A 3D position 78.9 % of the time, indoor stays included</td><td>Once</td></tr>
+  </table></div>
+  <h2>What broke</h2>
+  <p>After the day outdoors, the device did not join the home Wi-Fi again. It kept recording. We do not know the cause, because the system log was lost at power off. Now it checks every 10 minutes and tries to connect. We tested this by cutting the connection by hand; it has not been tested after a real trip.</p>
+  <p>An early version of the logger could stop if the receiver was unplugged during setup. We found this on a virtual port and fixed it.</p>
+  <h2>Not known yet</h2>
+  <p>How much current it draws, and how long a battery lasts: we have no meter yet. After the first day the battery showed no clear drop by eye. We have one day outdoors, in one season, in one region.</p>
+  <footer>Details and conditions: <a href="https://github.com/dwg7/zerometry/blob/main/documents/zero-w-factsheet.md">the factsheet</a> (in Japanese) · <a href="https://github.com/dwg7/zerometry">source</a></footer>
+</main>
+</body>
+</html>
