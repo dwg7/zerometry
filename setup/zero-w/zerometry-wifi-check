@@ -1,0 +1,63 @@
+#!/bin/sh
+# Wi-Fi が切れていたら接続を試みる。10 分ごとに systemd タイマーから呼ぶ。
+#
+# - 無線が切ってある（nmcli radio wifi off）ときは何もしない。切っておきたい
+#   ときは device disconnect ではなく radio off を使う
+# - 記録は状態が変わったときだけ書く（SD への書き込みを増やさない）
+# - 切れたと最初に気づいたときに、NetworkManager の直近の記録を写す
+#   （journal は RAM だけなので、電源を切ると消える）。接続先の名前を含むので、
+#   このログは公開しない
+set -u
+DIR=${STATE_DIRECTORY:-/var/lib/zerometry-wifi}
+DEV=${WIFI_DEV:-wlan0}
+LOG=$DIR/wifi.log
+LAST=$DIR/last
+
+say() {
+    up=$(cut -d' ' -f1 /proc/uptime 2>/dev/null || echo '?')
+    boot=$(cut -c1-8 /proc/sys/kernel/random/boot_id 2>/dev/null || echo '?')
+    printf '%s boot=%s up=%s %s\n' "$(date -u +%FT%TZ)" "$boot" "$up" "$*" >>"$LOG"
+}
+
+# 状態の区分（$1）が前回と違うときだけ書く
+note() {
+    key=$1
+    shift
+    [ "$(cat "$LAST" 2>/dev/null)" = "$key" ] && return 0
+    say "$key $*"
+    echo "$key" >"$LAST"
+    sync
+}
+
+dev_state() {
+    nmcli -t -f DEVICE,STATE device status | awk -F: -v d="$DEV" '$1 == d { print $2 }'
+}
+
+mkdir -p "$DIR"
+if [ "$(nmcli radio wifi)" != enabled ]; then
+    note radio-off
+    exit 0
+fi
+
+state=$(dev_state)
+case $state in
+    connected*) note connected; exit 0 ;;
+    connecting*) exit 0 ;;  # 接続の途中は触らない
+esac
+
+if [ "$(cat "$LAST" 2>/dev/null)" != failed ]; then
+    say "lost state=${state:-none}"
+    journalctl -b -u NetworkManager -u wpa_supplicant --since -20min --no-pager -o short-monotonic 2>/dev/null |
+        tail -n 40 | sed 's/^/    /' >>"$LOG"
+fi
+
+nmcli device wifi rescan ifname "$DEV" >/dev/null 2>&1
+sleep "${RESCAN_WAIT:-8}"
+# device connect は、自動接続をやめた状態（block）も解く
+if out=$(nmcli --wait 60 device connect "$DEV" 2>&1); then
+    rm -f "$LAST"
+    note connected "by-retry"
+else
+    note failed "state=${state:-none} error=$(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200)"
+fi
+exit 0

@@ -45,6 +45,9 @@
 | `zerometry-usb-gadget` | configfs で NCM ガジェットを組み立てる（`start` / `stop`） |
 | `zerometry-usb-gadget.service` | 上を起動時に動かす systemd ユニット |
 | `95-zerometry-no-route.conf` | USB 側の dnsmasq に、ルータと DNS を配らせない |
+| `99-zerometry-gnss.rules` | 受信機に `/dev/gnss-ublox7` を付ける udev ルール |
+| `zerometry-logger.service` | ロガーの自動起動（手順はファイルの先頭） |
+| `zerometry-wifi-check`、`.service`、`.timer` | Wi-Fi が切れていたら 10 分ごとに接続を試みる（下） |
 
 下の 3 つは `prepare-boot.sh` が cloud-init の `write_files` に埋め込むので、
 カードへ個別にコピーする必要はない。
@@ -212,6 +215,24 @@ Wi-Fi 側だけに戻った。
 なお、名前 `zerometry.local` は Wi-Fi 側で解決される（mDNS）。USB 直結で
 確実に入るには `10.12.194.1` を直接使う。ルーティングは衝突しない
 （Wi-Fi は家の LAN のサブネット、USB は 10.12.194.0/28 で、重ならない）。
+
+## Wi-Fi の接続確認（10 分ごと）
+
+2026-12-05、屋外から帰ったあと Wi-Fi に戻らなかった（原因は未確定、
+documents/zero-w-factsheet.md）。起動の 5 分後から 10 分ごとに確かめ、
+切れていれば `nmcli device connect` を試みる。
+
+```sh
+sudo install -m 0755 setup/zero-w/zerometry-wifi-check /usr/local/sbin/
+sudo install -m 0644 setup/zero-w/zerometry-wifi-check.service setup/zero-w/zerometry-wifi-check.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now zerometry-wifi-check.timer
+```
+
+- 記録は `/var/lib/zerometry-wifi/wifi.log`（root だけが読める）。状態が
+  変わったときだけ書く。切れたと気づいたときは NetworkManager の直近の
+  記録も写す。**接続先の名前を含むので公開しない**
+- Wi-Fi を切っておきたいときは `nmcli radio wifi off`（この確認も何も
+  しない）。`device disconnect` は次の確認でつなぎ直される
 
 ## 未確認
 
