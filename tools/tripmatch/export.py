@@ -102,6 +102,13 @@ def main():
               "vertices", sum(len(x["geometry"]["coordinates"]) for x in full), "->",
               sum(len(x["geometry"]["coordinates"]) for x in simp))
 
+    # 統合版（fuse.py の結果があれば。出所つきの GeoJSON は fuse.py が書く）
+    fused_path = os.path.join(outdir, "match-fused.json")
+    if os.path.exists(fused_path):
+        with open(fused_path) as f:
+            drawn["union"] = [[(q[0], q[1]) for q in piece] for p in json.load(f)["parts"]
+                              for ln in p["maps"]["union"]["lines"] for piece in split_turns(ln)]
+
     # 重ね図
     fixes = []
     for p in M["parts"]:
@@ -152,12 +159,12 @@ def example(outdir, ex, data, size=700):
     k = size / (2 * half)
     P = lambda q: "%.1f,%.1f" % ((q[0] - cx + half) * k, (cy + half - q[1]) * k)
     near = lambda ln: any(abs(x - cx) < 1.4 * half and abs(y - cy) < 1.4 * half for x, y in ln)
-    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{2 * size + 20}" height="{size}">'
+    out = [f'<svg xmlns="http://www.w3.org/2000/svg" width="{len(data["match"]) * (size + 20) - 20}" height="{size}">'
            f'<rect width="100%" height="100%" fill="#ddd"/>']
-    for i, m in enumerate(("osm", "bvmap")):
+    for i, m in enumerate(data["match"]):
         out.append(f'<svg x="{i * (size + 20)}" width="{size}" height="{size}">'
                    f'<rect width="{size}" height="{size}" fill="#fcfcfb"/>')
-        for kind, ln in data["net"][m]:
+        for kind, ln in data["net"].get(m, data["net"]["osm"] + data["net"]["bvmap"]):
             if near(ln):
                 col = {"r": "#eda100", "f": "#1baf7a", "d": "#9a9994"}[kind]
                 out.append(f'<polyline fill="none" stroke="{col}" stroke-width="2" points="{" ".join(map(P, ln))}"/>')
@@ -185,6 +192,7 @@ canvas{display:block;touch-action:none;cursor:grab}.sw{display:inline-block;widt
 <label><input type="checkbox" id="n_bvmap"><span class="sw" style="background:#4a3aa7"></span>bvmap の線</label>
 <label><input type="checkbox" id="m_osm" checked><span class="sw" style="background:#2a78d6"></span>合わせた線 OSM</label>
 <label><input type="checkbox" id="m_bvmap" checked><span class="sw" style="background:#eb6834"></span>合わせた線 bvmap</label>
+<label><input type="checkbox" id="m_union"><span class="sw" style="background:#1baf7a"></span>合わせた線 統合</label>
 <label><input type="checkbox" id="fx" checked><span class="sw" style="background:#e34948"></span>測位</label>
 <span>点線＝徒歩の道、黄＝鉄道。ドラッグで移動、ホイールで拡大。<span id="info"></span></span>
 <span>__ATTR__</span></div><canvas id="c"></canvas>
@@ -197,7 +205,7 @@ function draw(){g.clearRect(0,0,c.width,c.height);
  for(const [m,col] of [['osm','#9a9994'],['bvmap','#4a3aa7']]){if(!$('n_'+m).checked)continue;
   for(const [kind,p] of D.net[m]){g.strokeStyle=kind=='r'?'#eda100':col;g.lineWidth=1;g.setLineDash(kind=='f'?[4,3]:[]);line(p)}}
  g.setLineDash([]);
- for(const [m,col,w] of [['osm','#2a78d6',6],['bvmap','#eb6834',2.5]]){if(!$('m_'+m).checked)continue;
+ for(const [m,col,w] of [['osm','#2a78d6',6],['bvmap','#eb6834',2.5],['union','#1baf7a',3]]){if(!D.match[m]||!$('m_'+m).checked)continue;
   g.strokeStyle=col;g.lineWidth=w;g.globalAlpha=.75;D.match[m].forEach(line);g.globalAlpha=1}
  if($('fx').checked){g.fillStyle='#e34948';const v=D.views[$('view').value];
   for(const part of D.fixes)for(const [t,x,y] of part){const on=t>=v.start&&t<=v.end;g.globalAlpha=on?1:.25;
