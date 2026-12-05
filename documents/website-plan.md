@@ -20,7 +20,7 @@
 | 生成 | 手書き＋データ | `npm run site` で生成してコミット。手で直さない | 生成は Python の標準ライブラリ。HTML と JS は手書き |
 | 地図 | bvmap-koicha-nightsky | 暗い bvmap-nightsky | 下の 4 節 |
 | 視点 | URL に保存 | URL に保存、カメラツアー | 同じ。ツアーは dwg7/michiyuki |
-| 言葉 | やさしい英語 | 英語と日本語の要約 | **日本語を主、英語の要約**（提案） |
+| 言葉 | やさしい英語 | 英語と日本語の要約 | **やさしい英語**（hfu、2026-12-06） |
 
 `documents/` は開発の記録、`docs/` は公開するサイトだけ、と分ける
 （dorayaki と同じ）。MapLibre GL JS は版を固定して `docs/vendor/` に置く
@@ -93,8 +93,12 @@ Pages の有効化（Settings → Pages → `main` の `/docs`）はリポジト
 
 ## 7. 決めてほしいこと
 
+（S1 は 2026-12-06 に作り始めた。docs/ の速度データは
+`python3 tools/site/build_data.py` で、非公開の速度表から作る。経緯度と
+時刻は入れない）
+
 1. S1（位置なし）から作り始めてよいか
-2. 言葉は日本語を主にしてよいか
+2. （決定）サイトの言葉は、dorayaki などと同じやさしい英語（hfu）
 3. OSM 系の暗いスタイルは、まず zerometry に置いてよいか（taroverture に
    直接足す案もある）
 4. 公開区間の中の時刻（発車時刻など）をサイトに出してよいか
