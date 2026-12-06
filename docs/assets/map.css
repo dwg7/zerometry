@@ -1,0 +1,5 @@
+#map { height: min(70vh, 560px); margin-top: 14px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #0e1311; }
+.legend { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.legend .bar { flex: 1; max-width: 260px; height: 8px; border-radius: 4px; }
+.note { font-size: 14px; }
+.maplibregl-ctrl-attrib { font-size: 11px; }
