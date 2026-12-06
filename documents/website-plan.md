@@ -107,7 +107,7 @@ Pages の有効化（Settings → Pages → `main` の `/docs`）はリポジト
 
 ## 6. 「Map of the day」の試作（2026-12-06）
 
-`docs/map.html`（コードだけ。**データはまだ docs/ に入れていない**。入口からのリンクもまだ張っていない）。
+`docs/map.html` と `docs/data/map-day.json`（データは hfu が手元の表示を見て承認、2026-12-06。入口にカードを足した）。
 
 - バスの往路と復路だけを、暗い bvmap の上に速さで色分けして描く（徒歩と屋内は出さない）。
   往路と復路は同じ道なので、`line-offset` で左右にずらす
