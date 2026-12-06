@@ -7,7 +7,7 @@ The input stays outside the repository. The output holds only distance along
 the road, speed and stop lengths: no coordinates and no clock times. The script
 checks this before writing and fails otherwise.
 
-Columns used: part (bus1 = outbound, bus2 = return), gSpeed_mps, s_ref_m
+Columns used: part (bus1 = outbound, bus2 = return), gSpeed_mps, sAcc_mps, s_ref_m
 (distance along the outbound road line).
 """
 import csv
@@ -16,17 +16,22 @@ import statistics
 import sys
 
 PARTS = {"bus1": "outbound", "bus2": "return"}
-STOP_V, STOP_MIN = 0.5, 5  # m/s, s (same rule as tools/tripmatch/speed.py)
+STOP_V, STOP_MIN, STOP_SACC = 0.5, 5, 2.0  # m/s, s (same rule as tools/tripmatch/speed.py:
+# stopped = gSpeed < max(STOP_V, STOP_SACC * sAcc))
+
+
+def is_stop(v, sacc):
+    return v < max(STOP_V, STOP_SACC * sacc)
 
 
 def stops(rows):
     out, run = [], []
     for r in rows + [None]:
-        if r is not None and r[1] < STOP_V:
+        if r is not None and is_stop(r[1], r[2]):
             run.append(r)
             continue
         if len(run) >= STOP_MIN:
-            out.append([round(statistics.median(s for s, _ in run) / 1000, 2), len(run)])
+            out.append([round(statistics.median(s for s, _, _ in run) / 1000, 2), len(run)])
         run = []
     return out
 
@@ -36,19 +41,19 @@ def main(src, dst):
         table = list(csv.DictReader(f))
     data = {}
     for part, name in PARTS.items():
-        rows = [(float(r["s_ref_m"]), float(r["gSpeed_mps"])) for r in table if r["part"] == part]
+        rows = [(float(r["s_ref_m"]), float(r["gSpeed_mps"]), float(r["sAcc_mps"] or 0)) for r in table if r["part"] == part]
         if not rows:
             sys.exit(f"no rows for {part}")
         st = stops(rows)
-        moving = [v for _, v in rows if v >= STOP_V]
+        moving = [v for _, v, a in rows if not is_stop(v, a)]
         data[name] = {
             # one sample per second, in the order of travel: [km, km/h]
-            "samples": [[round(s / 1000, 3), round(v * 3.6, 1)] for s, v in rows],
+            "samples": [[round(s / 1000, 3), round(v * 3.6, 1)] for s, v, _ in rows],
             "stops": st,  # [km, seconds]
             "summary": {
-                "mean_kmh": round(3.6 * sum(v for _, v in rows) / len(rows), 1),
+                "mean_kmh": round(3.6 * sum(v for _, v, _ in rows) / len(rows), 1),
                 "moving_mean_kmh": round(3.6 * sum(moving) / len(moving), 1),
-                "max_kmh": round(3.6 * max(v for _, v in rows), 1),
+                "max_kmh": round(3.6 * max(v for _, v, _ in rows), 1),
                 "stops": len(st),
                 "stop_seconds": sum(d for _, d in st),
             },

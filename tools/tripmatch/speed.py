@@ -6,7 +6,9 @@
 速度は (s(t+k) - s(t-k)) / 2k。比べる相手の gSpeed は同じ窓で平均する
 （同じ受信機なので、独立の真値ではない）。
 
-停車：gSpeed < 0.5 m/s が 5 秒以上。位置は往路の統合版の線に落とした道のりで表す。
+停車：gSpeed < max(0.5 m/s, 2 × sAcc) が 5 秒以上（受信が悪いと sAcc が大きく、
+静止でも gSpeed が 0.5 を超えるため。2026-12-06 の比較：窓際の静止で誤判定 28.8 % → 0 %、
+バスはほぼ同じ）。位置は往路の統合版の線に落とした道のりで表す。
 
 使い方:
     python3 -I speed.py MAPDIR PUBLIC.csv SEGMENTS.json OUTDIR FIGDIR
@@ -27,6 +29,17 @@ import svg  # noqa: E402
 import trip  # noqa: E402
 
 STOP_V, STOP_MIN = 0.5, 5
+STOP_SACC = 2.0  # 閾値 = max(STOP_V, STOP_SACC × sAcc)
+
+
+def stop_v(f):
+    """その点の停車の閾値（m/s）。sAcc が分からないときは STOP_V。"""
+    sa = f.get("sacc")
+    return max(STOP_V, STOP_SACC * sa) if sa is not None else STOP_V
+
+
+def is_stop(f):
+    return f["v"] < stop_v(f)
 REF = "union"
 LONG_STOP = 30
 BIN = 2000.0
@@ -116,9 +129,9 @@ def error(rows, col, cond):
 def stops(fx):
     out, i = [], 0
     while i < len(fx):
-        if fx[i] and fx[i]["v"] < STOP_V:
+        if fx[i] and is_stop(fx[i]):
             j = i
-            while j < len(fx) and fx[j] and fx[j]["v"] < STOP_V:
+            while j < len(fx) and fx[j] and is_stop(fx[j]):
                 j += 1
             if j - i >= STOP_MIN:
                 out.append((i, j))
@@ -176,7 +189,7 @@ def main():
         r = out["parts"][name] = dict(
             seconds=fx[-1]["t"] - fx[0]["t"], usable=len(good),
             doppler_integral_m=round(sum(f["v"] for f in good)),
-            doppler_integral_moving_m=round(sum(f["v"] for f in good if f["v"] >= STOP_V)),
+            doppler_integral_moving_m=round(sum(f["v"] for f in good if not is_stop(f))),
             raw_polyline_m=round(sum(math.dist((a["x"], a["y"]), (b["x"], b["y"]))
                                      for a, b in zip(good, good[1:]))),
             maps={})
@@ -234,7 +247,7 @@ def main():
                            s_ref=None if sref[mid] is None else round(sref[mid])))
         r["stops"] = st
         r["stop_seconds"] = sum(x["dur"] for x in st)
-        mv = [f["v"] for f in good if f["v"] >= STOP_V]
+        mv = [f["v"] for f in good if not is_stop(f)]
         r["mean_kmh"] = round(3.6 * r["doppler_integral_m"] / len(good), 1)
         r["moving_mean_kmh"] = round(3.6 * sum(mv) / len(mv), 1)
         r["max_kmh"] = round(3.6 * max(mv), 1)
@@ -245,10 +258,11 @@ def main():
             if len(idx) < 10:
                 continue
             v = [fx[i]["v"] for i in idx]
+            nstop = sum(1 for i in idx if is_stop(fx[i]))
             a, z = min(idx), max(idx)
             row = dict(km=[b * BIN / 1000, round(min((b + 1) * BIN, ref.length) / 1000, 1)],
                        first=trip.hms(fx[a]["t"]), seconds=len(idx),
-                       stopped=sum(1 for x in v if x < STOP_V),
+                       stopped=nstop,
                        mean_kmh=round(3.6 * sum(v) / len(v), 1), max_kmh=round(3.6 * max(v), 1),
                        doppler_m=round(sum(v)),
                        raw_m=round(sum(math.dist((fx[i]["x"], fx[i]["y"]), (fx[i + 1]["x"], fx[i + 1]["y"]))
@@ -270,11 +284,11 @@ def main():
         json.dump(out, f, ensure_ascii=False, indent=1)
     with open(os.path.join(outdir, "speed-profile.csv"), "w", newline="") as f:
         w = csv.writer(f)
-        w.writerow(["part", "jst", "gSpeed_mps", "s_osm_m", "s_bvmap_m", "s_union_m", "s_ref_m"])
+        w.writerow(["part", "jst", "gSpeed_mps", "sAcc_mps", "s_osm_m", "s_bvmap_m", "s_union_m", "s_ref_m"])
         for name, d in data.items():
             for i, q in enumerate(d["fx"]):
                 if q:
-                    w.writerow([name, trip.hms(q["t"]), q["rawv"], round(d["s"]["osm"][i], 1),
+                    w.writerow([name, trip.hms(q["t"]), q["rawv"], "" if q["sacc"] is None else q["sacc"], round(d["s"]["osm"][i], 1),
                                 round(d["s"]["bvmap"][i], 1), round(d["s"][REF][i], 1),
                                 "" if d["sref"][i] is None else round(d["sref"][i], 1)])
     figures(figdir, data, out, ref.length)
