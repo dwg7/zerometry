@@ -640,6 +640,26 @@ fsync し、短い合図音を返す。ロガーとは別のプロセスで、�
   接続中の 4 回押しは音楽／ゲームモードの切り替えなので注意）。切り替えのあと
   ペアリング待ちに入ったが、ペアリングの情報は残っていて、Zero W から接続できた
 
+### 右 3 回＝状態の読み上げ、左 3 回＝Wi-Fi をいま試す（2026-12-06、机上と Zero W への設置まで）
+
+右 3 回は next、左 3 回は previous として届く（上の表）。zmark がこれを受ける。
+
+- 右 3 回：tools/zstatus.py の英文を espeak-ng で読む。例「Logger is running. Three D
+  fix, 9 satellites, about 4 meters. Wi-Fi is connected. 2 marks.」。**位置は言わない**
+  （耳元の音声は周りにも聞こえる）
+- 左 3 回：Wi-Fi が切れているときだけ zerometry-wifi-check を今すぐ動かし、結果を読む。
+  つながっているときは言うだけで、何も触らない。無線を切ってあるときも触らない
+- **「いま」の測位は最大 5 分遅れる。** ロガーは領域を先に確保し（末尾はゼロ）、
+  300 秒おきに書き出すため。2 分以上古いときは「N minutes ago」と添える。700 秒を超えて
+  更新がなければ「receiver is quiet」と言う
+- 読み上げは別スレッド、同時に 1 つだけ。先頭に 0.8 秒の無音を付ける（合図音と同じ理由）
+- espeak-ng を Zero W に入れた（apt。Zero W では取得と展開に数分かかった）。
+  読み上げに使うだけで、ロガーとは無関係
+- 設置：`sudo install -m 0755 tools/zmark.py /usr/local/bin/zmark`、
+  `sudo install -m 0644 tools/zstatus.py tools/navpvt.py /usr/local/bin/` のあと
+  `sudo systemctl restart zerometry-marker`
+- 実機の聞き取りは未確認（設置の時点でイヤフォンはケースの中で、接続できなかった）
+
 ## 給電を USB UPS に（2026-12-06）
 
 朝に hfu が給電を USB UPS（パススルー）へ差し替えた。同じ朝の起動し直しと、
