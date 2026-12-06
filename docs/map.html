@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Map of the day · zerometry</title>
+  <meta name="description" content="Where a local bus went between Iwamizawa and Ikushunbetsu, Hokkaido, and how fast, recorded by a Raspberry Pi Zero W.">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="vendor/maplibre-gl-5.24.0/maplibre-gl.css">
+  <link rel="stylesheet" href="assets/site.css">
+  <link rel="stylesheet" href="assets/map.css">
+</head>
+<body>
+<main>
+  <a class="back" href="./">← zerometry</a>
+  <h1 class="page">Map of the day</h1>
+  <p class="lead">One day, one bus line, there and back. The colour is the speed.</p>
+  <div class="readout" id="readout" aria-live="polite">Move over the line, or touch it, to read the speed.</div>
+  <div id="map" role="application" aria-label="Map of the bus ride"></div>
+  <div class="legend" id="legend" aria-hidden="true"></div>
+  <p class="note">The two rides run on the same road. The outbound ride is drawn on one side and the return ride on the other, so you can see both. Dots are stops of 5 seconds or more.</p>
+  <h2>How to read this</h2>
+  <p>The speed is the receiver's own ground speed, averaged over about 100 m of road. The line is the track fitted to road lines from two maps, so it follows the road and not the small jumps of the raw fixes. We do not know which stops were bus stops and which were traffic lights. This is one day and one route.</p>
+  <p>Only the two bus rides are shown. Walks and time spent indoors are not on this map, and there are no clock times.</p>
+  <p><a href="speed.html">Speed along the road, as a chart →</a></p>
+  <footer>
+    Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL) and GSI optimized vector tiles, processed by zerometry (Geospatial Information Authority of Japan; not an official GSI product). The ride line is a derived database made from both maps, provided under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>: <a href="data/map-day.json">data/map-day.json</a>.
+  </footer>
+</main>
+<script src="vendor/maplibre-gl-5.24.0/maplibre-gl.js"></script>
+<script src="assets/map.js"></script>
+</body>
+</html>
