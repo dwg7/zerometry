@@ -658,7 +658,8 @@ fsync し、短い合図音を返す。ロガーとは別のプロセスで、�
 - 設置：`sudo install -m 0755 tools/zmark.py /usr/local/bin/zmark`、
   `sudo install -m 0644 tools/zstatus.py tools/navpvt.py /usr/local/bin/` のあと
   `sudo systemctl restart zerometry-marker`
-- 実機の聞き取りは未確認（設置の時点でイヤフォンはケースの中で、接続できなかった）
+- 実機で聞き取りを確認（hfu、2026-12-06 夜）：右 3 回で状態の英文（末尾は印の数）、左 3 回で
+  「Wi-Fi is already connected.」。**Wi-Fi が切れている側（再試行して結果を言う）は、まだ実機で試していない**
 
 ## 給電を USB UPS に（2026-12-06）
 
