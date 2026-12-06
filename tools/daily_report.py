@@ -50,8 +50,11 @@ def median(v):
 
 
 def summarize(rows, bad):
-    timed = [r for r in rows if r[1] & 2]
-    steps = [(b[0] - a[0]) % WEEK_MS for a, b in zip(timed, timed[1:])]
+    # 欠け：時刻のある記録どうしの間隔から、間に挟まる記録（時刻のないもの）の数を引く。
+    # 挿し直した直後は、時刻のない記録が続く
+    timed = [(i, r[0]) for i, r in enumerate(rows) if r[1] & 2]
+    missing = sum(max(0, round((t1 - t0) % WEEK_MS / 1000) - (i1 - i0))
+                  for (i0, t0), (i1, t1) in zip(timed, timed[1:]))
     ok = [r for r in rows if r[2]]
     utc = [r[5] for r in rows if r[5]]
     gaps, run = [], []
@@ -65,7 +68,7 @@ def summarize(rows, bad):
         run = []
     return dict(
         epochs=len(rows), bad=bad,
-        missing=sum(max(0, round(s / 1000) - 1) for s in steps),
+        missing=missing,
         first=clock(utc[0]) if utc else "-", last=clock(utc[-1]) if utc else "-",
         fix_pct=100 * len(ok) / len(rows) if rows else 0.0,
         hacc=median([r[4] for r in ok]), numsv=median([r[3] for r in rows]),
