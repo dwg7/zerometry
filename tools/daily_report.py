@@ -120,7 +120,11 @@ def report(directory, only=None):
                 notes.append("設定に ACK のない段あり")
         if not events:
             notes.append("状態の記録なし（10 分未満で電源が切れた起動はこうなる）")
-        if s["gaps"] or notes:
+        marks = read_state(os.path.join(data, f"b{n:05d}-marks.jsonl"))
+        if marks:
+            times = ", ".join(clock(m["t_sys"]).split(" ")[1] for m in marks if "t_sys" in m)
+            notes.append(f"「ここ」の印 {len(marks)} 回：{times}（システム時計。時計が合う前の印は日付が外れる）")
+        if s["gaps"] or notes:  # noqa
             detail += ["", f"## 起動 {n}", ""]
             detail += [f"- {x}" for x in notes]
             detail += [f"- 3D なし {sec} 秒（{when} から）" for when, sec in s["gaps"]]
