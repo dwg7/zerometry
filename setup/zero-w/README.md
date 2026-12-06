@@ -47,6 +47,7 @@
 | `95-zerometry-no-route.conf` | USB 側の dnsmasq に、ルータと DNS を配らせない |
 | `99-zerometry-gnss.rules` | 受信機に `/dev/gnss-ublox7` を付ける udev ルール |
 | `zerometry-logger.service` | ロガーの自動起動（手順はファイルの先頭） |
+| `zerometry-marker.service` | イヤフォンの 2 回押しで「ここ」の印を残す（tools/zmark.py）。手順はファイルの先頭 |
 | `zerometry-wifi-check`、`.service`、`.timer` | Wi-Fi が切れていたら 10 分ごとに接続を試みる（下） |
 
 下の 3 つは `prepare-boot.sh` が cloud-init の `write_files` に埋め込むので、

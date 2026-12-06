@@ -1,0 +1,27 @@
+# 「ここ」の印を残す（イヤフォンの 2 回押し）。ロガーとは別のプロセス。
+#
+#   sudo install -m 0755 tools/zmark.py /usr/local/bin/zmark
+#   sudo install -m 0644 setup/zero-w/zerometry-marker.service /etc/systemd/system/
+#   sudo systemctl enable --now zerometry-marker.service
+#
+# 印は /var/lib/zerometry/bNNNNN-marks.jsonl に書く（ロガーの StateDirectory と同じ）。
+# 合図音は ~/zm/bt/cues/mark.wav（tools/bt/make_cues.py で作る）、接続先の
+# アドレスは ~/zm/bt/address（tools/bt/pair.sh が書く）。
+[Unit]
+Description=zerometry mark (earphone double press)
+After=zerometry-logger.service bluetooth.service
+
+[Service]
+Type=simple
+User=zerometry
+Group=zerometry
+SupplementaryGroups=input audio
+ExecStart=/usr/bin/python3 /usr/local/bin/zmark --out /var/lib/zerometry
+Restart=always
+RestartSec=5
+Nice=5
+MemoryMax=40M
+# 位置の記録を守る：このプロセスが何をしても、ロガーは影響を受けない
+
+[Install]
+WantedBy=multi-user.target
