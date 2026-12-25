@@ -58,10 +58,11 @@ run 'tar -C /var/lib -cf - zerometry || [ $? -eq 1 ]' | tar -C "$DEST" -xpf -
 bad=$(cd "$DEST" && shasum -a 256 -c sha256.device 2>/dev/null | grep -v ': OK$' | sed 's/: FAILED.*$//' || true)
 total=$(wc -l <"$DEST/sha256.device" | tr -d ' ')
 if [ -n "$bad" ]; then
-    # 止めていないときに食い違ってよいのは、いちばん新しい起動の最後の区切りと状態ファイルだけ
+    # 止めていないときに食い違ってよいのは、いちばん新しい起動の、最後の区切り・状態・印だけ。
+    # 受信機なしで起動した回は区切りがないので、起動番号は全ファイルから取る
     newest=$(awk '{print $2}' "$DEST/sha256.device" | grep -E 'b[0-9]+-s[0-9]+\.ubx$' | sort | tail -1)
-    state=$(echo "$newest" | sed -E 's/-s[0-9]+\.ubx$/-state.jsonl/')
-    unexpected=$(echo "$bad" | grep -vxF -e "$newest" -e "$state" || true)
+    boot=$(awk '{print $2}' "$DEST/sha256.device" | sed -nE 's/^(.*b[0-9]+)-.*$/\1/p' | sort | tail -1)
+    unexpected=$(echo "$bad" | grep -vxF -e "$newest" -e "$boot-state.jsonl" -e "$boot-marks.jsonl" || true)
     if [ "$STOP" = 1 ] || [ -n "$unexpected" ]; then
         echo "照合できないファイルがあります:" >&2
         echo "$bad" >&2

@@ -1,4 +1,5 @@
 import os
+import struct
 import sys
 import tempfile
 import unittest
@@ -38,20 +39,48 @@ class SentenceTest(unittest.TestCase):
         self.assertNotIn("43", s.replace("Three D", ""))
 
 
+def pvt_frame(num_sv=8):
+    payload = struct.pack("<IHBBBBBBIiBBBBiiiiIIiiiiiIIH6s", 1000, 2026, 12, 6, 11, 0, 0, 7, 50, 0,
+                          3, 1, 0, num_sv, 0, 0, 0, 0, 5000, 0, 0, 0, 0, 0, 0, 0, 0, 200, b"\0" * 6)
+    body = b"\xb5\x62\x01\x07" + struct.pack("<H", 84) + payload
+    a = b = 0
+    for c in body[2:]:
+        a = (a + c) & 255
+        b = (b + a) & 255
+    return body + bytes([a, b])
+
+
 class LastPvtTest(unittest.TestCase):
-    def test_skips_preallocated_zero_tail(self):
-        import struct
+    EMPTY = b"\0" * 100000
+
+    def put(self, d, name, data):
+        with open(os.path.join(d, name), "wb") as f:
+            f.write(data)
+
+    def test_new_segment_falls_back_to_the_previous_one(self):
         d = tempfile.mkdtemp()
-        payload = struct.pack("<IHBBBBBBIiBBBBiiiiIIiiiiiIIH6s", 1000, 2026, 12, 6, 11, 0, 0, 7, 50, 0,
-                              3, 1, 0, 8, 0, 0, 0, 0, 5000, 0, 0, 0, 0, 0, 0, 0, 0, 200, b"\0" * 6)
-        body = b"\xb5\x62\x01\x07" + struct.pack("<H", 84) + payload
-        a = b = 0
-        for c in body[2:]:
-            a = (a + c) & 255
-            b = (b + a) & 255
-        frame = body + bytes([a, b])
-        with open(os.path.join(d, "b00001-s000.ubx"), "wb") as f:
-            f.write(frame * 3 + b"\0" * 100000)
+        self.put(d, "b00001-s000.ubx", pvt_frame(8) * 3 + self.EMPTY)
+        self.put(d, "b00001-s001.ubx", self.EMPTY)
+        self.assertEqual(zstatus.last_pvt(d)[0]["numSV"], 8)
+
+    def test_just_started_does_not_use_the_previous_boot(self):
+        d = tempfile.mkdtemp()
+        self.put(d, "b00001-s000.ubx", pvt_frame(8) * 3)
+        self.put(d, "b00002-s000.ubx", self.EMPTY)
+        pvt, age = zstatus.last_pvt(d)
+        self.assertIsNone(pvt)
+        self.assertIn("just started", zstatus.sentence(True, pvt, age, "connected", 0))
+        self.assertIn("receiver is quiet", zstatus.sentence(True, None, 800.0, "connected", 0))
+
+    def test_segment_1000_is_newer_than_999(self):
+        d = tempfile.mkdtemp()
+        self.put(d, "b00001-s999.ubx", pvt_frame(4))
+        self.put(d, "b00001-s1000.ubx", pvt_frame(9))
+        self.assertEqual(zstatus.last_pvt(d)[0]["numSV"], 9)
+
+    def test_skips_preallocated_zero_tail(self):
+        d = tempfile.mkdtemp()
+        self.put(d, "b00001-s000.ubx", pvt_frame() * 3 + self.EMPTY)
         pvt, age = zstatus.last_pvt(d)
         self.assertEqual((pvt["fixType"], pvt["numSV"]), (3, 8))
         self.assertLess(age, 5)
