@@ -11,6 +11,7 @@
 import argparse
 import glob
 import os
+import re
 import subprocess
 import sys
 import time
@@ -25,20 +26,39 @@ STALE_S = 700
 OLD_S = 120  # これより古いときは、何分前かを添える
 
 
+def segments(outdir):
+    """[(起動, 区切り, パス)] を番号の順に。文字列の順だと s1000 が s999 の前に来る。"""
+    out = []
+    for path in glob.glob(os.path.join(outdir, "b[0-9]*-s[0-9]*.ubx")):
+        m = re.match(r"b(\d+)-s(\d+)\.ubx$", os.path.basename(path))
+        if m:
+            out.append((int(m.group(1)), int(m.group(2)), path))
+    return sorted(out)
+
+
 def last_pvt(outdir, now=time.time):
-    """最新のセグメントの末尾から、直近の NAV-PVT と、そのファイルの古さ（秒）を返す。"""
-    files = sorted(glob.glob(os.path.join(outdir, "b[0-9]*-s[0-9]*.ubx")))
-    if not files:
-        return None, None
-    path = files[-1]
-    try:
-        age = now() - os.stat(path).st_mtime
-        with open(path, "rb") as f:
-            data = f.read().rstrip(b"\0")  # 確保済みで、まだ書いていない末尾を除く
+    """直近の NAV-PVT と、それを書いたファイルの古さ（秒）を返す。
+
+    新しい区切りは、最初の書き出し（最大 5 分後）まで中身がない。そのときは同じ起動の
+    1 つ前の区切りを読む。前の区切りもなければ（起動の直後）、(None, 古さ) を返す。
+    """
+    segs = segments(outdir)
+    newest_age = None
+    for boot, _, path in reversed(segs[-2:]):
+        if boot != segs[-1][0]:
+            break
+        try:
+            age = now() - os.stat(path).st_mtime
+            with open(path, "rb") as f:
+                data = f.read().rstrip(b"\0")  # 確保済みで、まだ書いていない末尾を除く
+        except OSError:
+            return None, None
+        if newest_age is None:
+            newest_age = age
         recs = navpvt.parse_stream(data[-TAIL_BYTES:])
-    except OSError:
-        return None, None
-    return (recs[-1] if recs else None), age
+        if recs:
+            return recs[-1], age
+    return None, newest_age
 
 
 def run(cmd):
@@ -74,6 +94,8 @@ def sentence(logger_active, pvt, age, wifi, marks):
     parts = []
     if not logger_active:
         parts.append("Logger is not running.")
+    elif pvt is None and age is not None and age <= STALE_S:
+        parts.append("Logger has just started. The first report comes within 5 minutes.")
     elif pvt is None or age is None or age > STALE_S:
         parts.append("Logger is running, but the receiver is quiet.")
     else:
