@@ -27,9 +27,28 @@ if git -C "$DEST" rev-parse >/dev/null 2>&1; then
 fi
 run() { ssh -o ConnectTimeout=20 "$HOST" "$@"; }
 
+# 止めたロガーは必ず起こす。起こせなければ、大きく知らせて失敗で終わる
+# （Restart=always は、手で止めたサービスを起こさない）
+restart_logger() {
+    status=$?
+    trap - EXIT
+    for try in 1 2 3; do
+        if run 'sudo -n systemctl start zerometry-logger && systemctl is-active --quiet zerometry-logger'; then
+            echo "ロガーを起こしました"
+            exit "$status"
+        fi
+        [ "$try" = 3 ] || sleep 5
+    done
+    echo "!!! ロガーを起こせませんでした。記録が止まったままかもしれません。" >&2
+    echo "!!! 出かける前に起こしてください: ssh $HOST sudo systemctl start zerometry-logger" >&2
+    exit 1
+}
+
 if [ "$STOP" = 1 ]; then
+    # 停止の途中で切れても起こせるように、罠は停止の前に置く
+    trap restart_logger EXIT
+    trap 'exit 130' HUP INT TERM
     run 'sudo -n systemctl stop zerometry-logger'
-    trap 'run "sudo -n systemctl start zerometry-logger" && echo "ロガーを起こしました"' EXIT
 fi
 
 run 'cd /var/lib && find zerometry -type f | sort | xargs sha256sum' >"$DEST/sha256.device"

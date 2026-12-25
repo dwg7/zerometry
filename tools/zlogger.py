@@ -33,6 +33,7 @@ import argparse
 import calendar
 import json
 import os
+import re
 import resource
 import select
 import signal
@@ -55,6 +56,7 @@ STARTUP = [
 CFG_INF_UBX_USB = ("CFG-INF UBX USB", CFG, 0x02, bytes.fromhex("000000000000000700 00".replace(" ", "")))
 ACK_WAIT_S, ACK_TRIES = 1.5, 3
 WATCHDOG_S = 3.0
+BOOT_FILE = re.compile(r"b(\d+)-")  # 起動番号を持つファイル名
 
 
 def checksum(data):
@@ -133,9 +135,13 @@ class Store:
         os.makedirs(a.outdir, exist_ok=True)
         bc = os.path.join(a.outdir, "bootcount")
         try:
-            n = int(open(bc).read().strip()) + 1
+            with open(bc) as f:
+                last = int(f.read().strip())
         except (OSError, ValueError):
-            n = 1
+            last = 0
+        # bootcount が空・破損・古くても、すでにある記録の起動番号は使い回さない
+        used = max((int(m.group(1)) for m in map(BOOT_FILE.match, os.listdir(a.outdir)) if m), default=0)
+        n = max(last, used) + 1
         with open(bc + ".tmp", "w") as f:
             f.write(f"{n}\n")
             f.flush()
@@ -153,14 +159,24 @@ class Store:
         self.last_state_sync = time.monotonic()
         self.st = dict(flushes=0, bytes_written=0, sync_ms=[], write_ms=[], segments=0,
                        state_syncs=0, prealloc_ms=[])
+        if used > last:
+            self.event(time.monotonic(), "bootcount_recovered", bootcount=last, boot=n)
 
     def _open_segment(self, now):
         if self.fd is not None:
             os.close(self.fd)
-        self.seg += 1
+            self.fd = None
         self.seg_t0 = now
-        name = os.path.join(self.a.outdir, f"b{self.boot:05d}-s{self.seg:03d}.ubx")
         self.off = 0
+        # O_EXCL：すでにあるファイルには決して書かない。あれば次の区切り番号へ
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | (0 if self.a.prealloc else os.O_APPEND)
+        while self.fd is None:
+            self.seg += 1
+            name = os.path.join(self.a.outdir, f"b{self.boot:05d}-s{self.seg:03d}.ubx")
+            try:
+                self.fd = os.open(name, flags, 0o600)
+            except FileExistsError:
+                pass
         if self.a.prealloc:
             # 0 で埋めた領域を先に書いて確保し、以後はその中を上書きする。
             # ファイルの大きさもブロックの割り当ても変わらないので、
@@ -169,15 +185,12 @@ class Store:
             # 未書き込みの領域を書いたときに結局メタデータが変わる。
             # 読み手は尾の 0 を同期バイトの探索で読み飛ばす。
             t0 = time.monotonic()
-            self.fd = os.open(name, os.O_WRONLY | os.O_CREAT, 0o600)
             zeros = bytes(65536)
             left = self.a.prealloc
             while left > 0:
                 left -= os.write(self.fd, zeros[:min(left, len(zeros))])
             os.fsync(self.fd)
             self.st["prealloc_ms"].append(round((time.monotonic() - t0) * 1000, 1))
-        else:
-            self.fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         self.st["segments"] += 1
         self.event(now, "segment", file=os.path.basename(name))
 
