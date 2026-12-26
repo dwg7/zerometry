@@ -17,6 +17,10 @@ Type=simple
 User=zerometry
 Group=dialout
 StateDirectory=zerometry
+# The latest NAV-PVT only, on tmpfs (/run/zerometry/latest.ubx), for the
+# spoken status. It holds a position, so the directory is private.
+RuntimeDirectory=zerometry
+RuntimeDirectoryMode=0700
 # Writes every 300 s, fdatasync, 384 KiB zero-filled per hourly segment
 # (zlogger defaults; see documents/zero-w-factsheet.md). Up to 300 s of
 # records are lost on a power cut.

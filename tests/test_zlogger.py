@@ -74,5 +74,17 @@ class StoreOverwriteTest(unittest.TestCase):
                 self.assertTrue(self.get("b00001-s001.ubx").startswith(b"new-record"))
 
 
+class PublishTest(unittest.TestCase):
+    def test_replaces_the_latest_frame(self):
+        path = os.path.join(tempfile.mkdtemp(), "latest.ubx")
+        zlogger.publish(path, b"first")
+        zlogger.publish(path, b"2nd")
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"2nd")
+
+    def test_missing_directory_is_ignored(self):
+        zlogger.publish(os.path.join(tempfile.mkdtemp(), "no", "latest.ubx"), b"x")
+
+
 if __name__ == "__main__":
     unittest.main()

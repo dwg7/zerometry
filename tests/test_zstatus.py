@@ -2,6 +2,7 @@ import os
 import struct
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "tools"))
@@ -32,6 +33,13 @@ class SentenceTest(unittest.TestCase):
     def test_logger_down_and_wifi_off(self):
         s = zstatus.sentence(False, None, None, "off", 1)
         self.assertEqual(s, "Logger is not running. Wi-Fi is off. 1 mark.")
+
+    def test_same_place_only_when_long_and_fixed(self):
+        say = lambda pvt, s: zstatus.sentence(True, pvt, 1.0, "connected", 0, s)
+        self.assertIn("about 4 meters. Same place for 12 minutes. Wi-Fi", say(PVT, 12 * 60 + 50))
+        self.assertNotIn("Same place", say(PVT, 179))
+        self.assertNotIn("Same place", say(PVT, None))
+        self.assertNotIn("Same place", say(dict(PVT, fixType=0), 600))
 
     def test_no_position_in_text(self):
         pvt = dict(PVT, lat=432000000, lon=1415000000)
@@ -84,6 +92,81 @@ class LastPvtTest(unittest.TestCase):
         pvt, age = zstatus.last_pvt(d)
         self.assertEqual((pvt["fixType"], pvt["numSV"]), (3, 8))
         self.assertLess(age, 5)
+
+
+def at(east_m=0.0, fix=3, hacc_m=5):
+    """合成の位置（原点は実在の観測と無関係）。"""
+    return dict(gnssFixOK=fix > 0, fixType=fix, hAcc=hacc_m * 1000, lat=0, lon=int(east_m / 111195 * 1e7))
+
+
+class StayTest(unittest.TestCase):
+    def feed(self, stay, t0, t1, **kw):
+        for t in range(t0, t1):
+            stay.feed(at(**kw), float(t))
+
+    def test_counts_while_staying(self):
+        s = zstatus.Stay()
+        self.feed(s, 0, 601)
+        self.assertEqual(s.seconds(600.0), 600)
+
+    def test_short_jump_does_not_restart_but_leaving_does(self):
+        s = zstatus.Stay()
+        self.feed(s, 0, 300)
+        self.feed(s, 300, 310, east_m=500)
+        self.assertIsNone(s.seconds(309.0))  # 出かけている間は言わない
+        self.feed(s, 310, 400)
+        self.assertEqual(s.seconds(399.0), 399)
+        self.feed(s, 400, 500, east_m=500)
+        self.assertEqual(s.seconds(499.0), 499 - 415)
+
+    def test_moving_never_grows(self):
+        s = zstatus.Stay()
+        for t in range(600):
+            s.feed(at(east_m=1.3 * t), float(t))
+            self.assertLess(s.seconds(float(t)) or 0, zstatus.SAME_PLACE_S)
+
+    def test_no_fix_says_nothing_and_long_gap_restarts(self):
+        s = zstatus.Stay()
+        self.feed(s, 0, 300)
+        self.feed(s, 300, 400, fix=0)
+        self.assertIsNone(s.seconds(399.0))
+        self.feed(s, 400, 500)
+        self.assertEqual(s.seconds(499.0), 499)
+        self.feed(s, 1000, 1100)
+        self.assertEqual(s.seconds(1099.0), 99)
+
+
+class LiveTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.live = os.path.join(self.dir, "latest.ubx")
+        with open(os.path.join(self.dir, "b00001-s000.ubx"), "wb") as f:
+            f.write(pvt_frame(4))
+
+    def put(self, age=0):
+        with open(self.live, "wb") as f:
+            f.write(pvt_frame(9))
+        os.utime(self.live, (time.time() - age,) * 2)
+
+    def test_live_wins_over_the_record(self):
+        self.put()
+        self.assertEqual(zstatus.latest(self.dir, self.live)[0]["numSV"], 9)
+
+    def test_without_live_reads_the_record(self):
+        self.assertEqual(zstatus.latest(self.dir, self.live)[0]["numSV"], 4)
+
+    def test_old_live_means_quiet(self):
+        self.put(age=120)
+        self.assertEqual(zstatus.latest(self.dir, self.live), (None, None))
+
+    def test_marker_feeds_each_new_report_once(self):
+        stay, fed = zstatus.Stay(), []
+        stay.feed = lambda pvt, t: fed.append(pvt["numSV"])
+        self.assertIsNone(zmark.watch_step(stay, None, self.live))
+        self.put()
+        frame = zmark.watch_step(stay, None, self.live)
+        zmark.watch_step(stay, frame, self.live)
+        self.assertEqual(fed, [9])
 
 
 class DispatchTest(unittest.TestCase):
