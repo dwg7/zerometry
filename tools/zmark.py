@@ -10,6 +10,7 @@
   GNSS の時刻との対応は、状態ファイルの clock の行（sys_minus_gnss_s）で付ける
 - 受けるのは「押した」だけ。同じ操作の 1.5 秒以内の重なりは 1 回とみなす
 - 右 3 回（next）：zstatus の英文を espeak-ng で読み上げる（位置は言わない）。
+  ロガーがメモリに置く最新の 1 件を毎秒見て、同じ場所に居る時間も数えて添える。
   左 3 回（previous）：Wi-Fi が切れているときだけ、zerometry-wifi-check を今すぐ動かし、
   結果を読み上げる。つながっているときは「つながっている」と言うだけで、何も触らない。
   どちらも別スレッドで行い、印の記録を待たせない。読み上げは同時に 1 つだけ
@@ -166,9 +167,35 @@ class Speaker:
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
 
 
-def status_text(outdir):
+def status_text(outdir, stay=None):
     import zstatus
-    return zstatus.gather(outdir)
+    return zstatus.gather(outdir, stay.seconds(time.monotonic()) if stay else None)
+
+
+def watch_step(stay, last_frame, path=None, mono=time.monotonic):
+    """ロガーが置いた最新の 1 件が変わっていれば、Stay に渡す。読んだ中身を返す。"""
+    import zstatus
+    try:
+        with open(path or zstatus.LIVE, "rb") as f:
+            frame = f.read()
+    except OSError:
+        return last_frame
+    if frame != last_frame:
+        for pvt in zstatus.navpvt.parse_stream(frame):
+            stay.feed(pvt, mono())
+    return frame
+
+
+def watch(stay):
+    """1 秒ごとに見る。何が起きても印の受け付けは止めない（別スレッド）。"""
+    frame = None
+    while True:
+        try:
+            frame = watch_step(stay, frame)
+        except Exception as e:  # 読み上げの添え物なので、ここで止めない
+            print(f"滞在時間を数えられない: {e!r}", file=sys.stderr, flush=True)
+            time.sleep(60.0)
+        time.sleep(1.0)
 
 
 def wifi_now(say):
@@ -212,8 +239,11 @@ def main():
     a = p.parse_args()
     cue = Cue(a.cue, a.address_file)
     speaker = Speaker(a.address_file)
+    import zstatus
+    stay = zstatus.Stay()
+    threading.Thread(target=watch, args=(stay,), daemon=True).start()
     marker = Marker(a.out, player=cue, actions={
-        "status": in_thread(lambda: speaker.say(status_text(a.out))),
+        "status": in_thread(lambda: speaker.say(status_text(a.out, stay))),
         "wifi": in_thread(lambda: wifi_now(speaker.say)),
     })
     opened = {}

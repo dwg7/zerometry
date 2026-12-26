@@ -24,6 +24,11 @@
   見張りの発動、時計の差、終了時の統計）
 - `bootcount`
 
+環境変数 RUNTIME_DIRECTORY があれば（systemd の RuntimeDirectory=）、その下の
+`latest.ubx` に最新の NAV-PVT を 1 件だけ置き換えて書く。読み上げが、まとめ書き
+（最大 --flush 秒の遅れ）を待たずに今の状態を知るため。RAM の上なので SD は増えない。
+失敗しても記録は続ける。
+
 状態：BOOT（設定中）→ ACQUIRING（測位待ち）→ TRACKING（gnssFixOK）
 → DEGRADED（fix 喪失、記録は継続）→ TRACKING ...
 
@@ -240,6 +245,19 @@ class Store:
         os.close(self.state_fd)
 
 
+def publish(path, f):
+    """最新の 1 件を置き換えて書く。記録ではないので同期せず、失敗は無視する。"""
+    try:
+        fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            os.write(fd, f)
+        finally:
+            os.close(fd)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
 class Link:
     """受信機とのつながり：開く、設定する、読む、開き直す。"""
 
@@ -342,6 +360,8 @@ def main():
     link = Link(a, store)
     st = dict(boot=store.boot, pvt=0, timegps=0, other=0, watchdog=0, configs=0,
               state_changes=0, clock=None)
+    runtime = os.environ.get("RUNTIME_DIRECTORY")
+    live = os.path.join(runtime, "latest.ubx") if runtime else None
     state = "BOOT"
     clock_done = False
     stop = False
@@ -364,6 +384,8 @@ def main():
         cls, mid = f[2], f[3]
         if cls == NAV and mid == NAV_PVT:
             store.add(f, now)
+            if live:
+                publish(live, f)
             st["pvt"] += 1
             last_pvt = now
             itow, valid, fixok, unix = pvt_time(f)
